@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#22c55e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Шахматы" />
+  <title>Открытые Шахматы — Бесплатный дебютный тренажёр</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css?v=6" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <button class="brand" id="btnHome" title="На главную">
+        <span class="brand-logo" aria-hidden="true">♞</span>
+        <span class="brand-text">
+          <strong>Открытые Шахматы</strong>
+          <small>Бесплатный дебютный тренажёр</small>
+        </span>
+      </button>
+
+      <nav class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="btnOpenExam" title="Экзамен вперемешку по всем дебютам">
+          <span class="icon">🏁</span>
+          <span class="hide-sm">Экзамен</span>
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btnOpenGames" title="Найти отклонения от теории в ваших партиях Chess.com / Lichess">
+          <span class="icon">♟</span>
+          <span class="hide-sm">Мои партии</span>
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btnSmartReview" title="Тренировать слабые или забытые главы">
+          <span class="icon">⚡</span>
+          <span class="hide-sm">Повторение</span>
+          <span class="badge-count" id="dueBadge" hidden>0</span>
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btnOpenImport">
+          <span class="icon">＋</span>
+          <span class="hide-sm">Импорт PGN</span>
+        </button>
+        <button class="btn btn-icon" id="btnToggleSound" title="Включить / выключить звук" aria-label="Звук">
+          <span id="soundIcon">🔊</span>
+        </button>
+        <button class="btn btn-icon" id="btnOpenSettings" title="Настройки" aria-label="Настройки">
+          <span>⚙️</span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- HOME / COURSES VIEW -->
+    <main class="view view-home" id="viewHome">
+      <section class="hero">
+        <div class="hero-content">
+          <div class="pill">100% бесплатно • Без регистрации • Работает офлайн</div>
+          <h1>Изучай дебюты, понимай идеи, закрепляй на доске</h1>
+          <p class="hero-sub">
+            Свободная альтернатива платным дебютным тренажёрам: пошаговая теория с планами и стрелками,
+            интерактивное закрепление каждого варианта, интервальное повторение и импорт любых студий Lichess / PGN.
+          </p>
+          <div class="hero-cta">
+            <button class="btn btn-primary" id="btnHeroStart">Начать тренировку</button>
+            <button class="btn btn-secondary" id="btnHeroGames">Проверить партии с Chess.com</button>
+            <button class="btn btn-ghost" id="btnHeroImport">Загрузить свой PGN</button>
+          </div>
+        </div>
+        <div class="hero-stats" id="heroStats">
+          <div class="stat-card">
+            <div class="stat-value" id="statMastered">0 / 0</div>
+            <div class="stat-label">Глав освоено</div>
+            <div class="progress-bar"><div class="progress-fill" id="statMasteredBar"></div></div>
+          </div>
+          <div class="stat-grid-mini">
+            <div class="stat-mini">
+              <strong id="statAccuracy">—</strong>
+              <span>Точность</span>
+            </div>
+            <div class="stat-mini">
+              <strong id="statToday">0</strong>
+              <span>Сегодня</span>
+            </div>
+            <div class="stat-mini">
+              <strong id="statStreak">0 дн.</strong>
+              <span>Серия</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Курсы и репертуары</h2>
+          <div class="filter-pills" id="courseFilters">
+            <button class="chip active" data-filter="all">Все</button>
+            <button class="chip" data-filter="w">За белых</button>
+            <button class="chip" data-filter="b">За чёрных</button>
+            <button class="chip" data-filter="traps">Ловушки</button>
+            <button class="chip" data-filter="custom">Мои PGN</button>
+          </div>
+        </div>
+        <div class="course-grid" id="courseGrid"></div>
+      </section>
+    </main>
+
+    <!-- COURSE CHAPTER LIST VIEW -->
+    <main class="view view-course" id="viewCourse" hidden>
+      <div class="breadcrumb">
+        <button class="link-btn" id="btnBackToHome">← Все курсы</button>
+        <span class="sep">/</span>
+        <span id="courseCrumbTitle">Курс</span>
+      </div>
+      <div class="course-header" id="courseHeader"></div>
+      <div class="chapter-list" id="chapterList"></div>
+    </main>
+
+    <!-- TRAINER VIEW -->
+    <main class="view view-trainer" id="viewTrainer" hidden>
+      <div class="trainer-topbar">
+        <div class="trainer-nav-left">
+          <button class="link-btn" id="btnBackToCourse">← К главам</button>
+          <div class="trainer-title-block">
+            <h2 id="chapterTitle">Глава</h2>
+            <span class="trainer-sub" id="chapterSubtitle"></span>
+          </div>
+        </div>
+
+        <div class="mode-tabs" role="tablist">
+          <button class="mode-tab active" data-mode="theory" role="tab">📘 Теория</button>
+          <button class="mode-tab" data-mode="drill" role="tab">🎯 Закрепление</button>
+          <button class="mode-tab" data-mode="free" role="tab">♟ Разбор</button>
+        </div>
+      </div>
+
+      <div class="trainer-layout">
+        <!-- Board Column -->
+        <section class="board-column">
+          <div class="player-strip" id="stripTop">
+            <span class="side-dot" id="dotTop"></span>
+            <span id="labelTop">Соперник</span>
+            <span class="turn-pill" id="turnTop" hidden>Ход</span>
+            <div class="captured-strip" id="capTop"></div>
+          </div>
+
+          <div class="board-wrap" id="boardWrap">
+            <div class="chess-board" id="chessBoard" aria-label="Шахматная доска"></div>
+            <svg class="board-overlay" id="boardOverlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
+            <div class="promotion-dialog" id="promotionDialog" hidden></div>
+            <div class="drill-toast" id="drillToast" hidden></div>
+          </div>
+
+          <div class="player-strip" id="stripBottom">
+            <span class="side-dot" id="dotBottom"></span>
+            <span id="labelBottom">Вы</span>
+            <span class="turn-pill" id="turnBottom" hidden>Ваш ход</span>
+            <div class="captured-strip" id="capBottom"></div>
+            <div class="board-mini-tools">
+              <button class="tool-btn" id="btnFlip" title="Перевернуть доску (F)">⇅</button>
+              <button class="tool-btn" id="btnClearDraw" title="Очистить стрелки">⌫</button>
+            </div>
+          </div>
+
+          <!-- Board controls -->
+          <div class="board-controls" id="theoryControls">
+            <button class="ctrl-btn" id="btnFirst" title="В начало (Home)">⏮</button>
+            <button class="ctrl-btn" id="btnPrev" title="Назад (←)">◀</button>
+            <button class="ctrl-btn" id="btnNext" title="Вперёд (→)">▶</button>
+            <button class="ctrl-btn" id="btnLast" title="В конец (End)">⏭</button>
+          </div>
+
+          <div class="drill-controls" id="drillControls" hidden>
+            <button class="btn btn-secondary btn-sm" id="btnDrillUndo" title="Вернуть последний ход (← / Backspace)">↩ Назад</button>
+            <button class="btn btn-secondary btn-sm" id="btnHint" title="Подсказка (H)">💡 Подсказка</button>
+            <button class="btn btn-secondary btn-sm" id="btnShowAnswer">👁 Ответ</button>
+            <button class="btn btn-ghost btn-sm" id="btnShuffleDrill" title="Перемешать порядок вариантов">🔀</button>
+            <button class="btn btn-ghost btn-sm" id="btnMistakesDrill" title="Тренировать только варианты с ошибками" hidden>🎯 Ошибки</button>
+            <button class="btn btn-ghost btn-sm" id="btnRestartDrill" title="Заново (R)">↻</button>
+          </div>
+          <div class="drill-controls" id="examControls" hidden>
+            <button class="btn btn-secondary btn-sm" id="btnExamHint">💡 Подсказка</button>
+            <button class="btn btn-primary btn-sm" id="btnExamNext" disabled>Следующая позиция →</button>
+            <button class="btn btn-ghost btn-sm" id="btnExamExit">Выйти</button>
+          </div>
+        </section>
+
+        <!-- Side Panel Column -->
+        <aside class="side-panel">
+          <!-- Drill Status Banner -->
+          <div class="drill-status-card" id="drillStatusCard" hidden>
+            <div class="drill-status-top">
+              <div>
+                <div class="drill-kicker" id="drillLineLabel">Вариант 1 из 1</div>
+                <div class="drill-prompt" id="drillPrompt">Найдите лучший ход за белых</div>
+              </div>
+              <div class="drill-metrics">
+                <span class="metric-chip ok" id="drillOkCount">✓ 0</span>
+                <span class="metric-chip err" id="drillErrCount">✗ 0</span>
+              </div>
+            </div>
+            <div class="progress-bar">
+              <div class="progress-fill" id="drillProgressBar"></div>
+            </div>
+          </div>
+
+          <!-- Exam Status Banner -->
+          <div class="exam-status-card" id="examStatusCard" hidden>
+            <div class="drill-status-top">
+              <div>
+                <div class="drill-kicker" id="examKicker">🏁 Экзамен</div>
+                <div class="drill-prompt" id="examPrompt">Найдите лучший ход</div>
+              </div>
+              <div class="drill-metrics">
+                <span class="metric-chip lives" id="examLives">❤️❤️❤️</span>
+                <span class="metric-chip ok" id="examScore">0</span>
+              </div>
+            </div>
+            <div class="exam-meta-row">
+              <span id="examSourceLabel">Дебют</span>
+              <span>Рекорд: <strong id="examBest">0</strong></span>
+            </div>
+          </div>
+
+          <!-- Branch / Variation Selector -->
+          <div class="panel-card variations-card" id="variationsCard" hidden>
+            <div class="panel-title">Выбор варианта</div>
+            <div class="variation-chips" id="variationChips"></div>
+          </div>
+
+          <!-- Current Move Comment / Annotation -->
+          <div class="panel-card comment-card" id="commentCard">
+            <div class="comment-header">
+              <span class="comment-move" id="commentMoveLabel">Начальная позиция</span>
+              <span class="comment-nag" id="commentNag" hidden></span>
+            </div>
+            <p class="comment-body" id="commentBody">
+              Нажмите «▶» или стрелку вправо, чтобы пошагово изучить главу.
+            </p>
+          </div>
+
+          <!-- Move List -->
+          <div class="panel-card movelist-card">
+            <div class="panel-title-row">
+              <span class="panel-title">Ходы</span>
+              <button class="link-btn btn-xs" id="btnExportPgn" title="Скопировать/скачать PGN">Экспорт PGN</button>
+            </div>
+            <div class="movelist" id="moveList"></div>
+          </div>
+
+          <!-- Chapter Summary / Plans / Traps -->
+          <div class="panel-card notes-card" id="notesCard">
+            <div class="notes-tabs">
+              <button class="notes-tab active" data-note="summary">Идеи и планы</button>
+              <button class="notes-tab" data-note="traps">Ловушки</button>
+            </div>
+            <div class="notes-body" id="notesBody"></div>
+          </div>
+
+          <!-- Prev / Next Chapter Footer -->
+          <div class="chapter-nav-footer">
+            <button class="btn btn-ghost btn-sm" id="btnPrevChapter">← Пред. глава</button>
+            <button class="btn btn-primary btn-sm" id="btnNextChapter">След. глава →</button>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <!-- IMPORT PGN MODAL -->
+  <div class="modal-backdrop" id="importModal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Импорт PGN или студии Lichess</h3>
+        <button class="modal-close" data-close="importModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">
+          Вставьте любой PGN-файл (одну партию или целую студию Lichess с несколькими главами, комментариями и вариантами).
+          Всё сохраняется локально в вашем браузере — бесплатно и навсегда.
+        </p>
+        <div class="form-row">
+          <label for="importCourseName">Название курса</label>
+          <input type="text" id="importCourseName" class="input" placeholder="Например: Мой репертуар с Lichess" />
+        </div>
+        <div class="form-row">
+          <label for="importSide">Цвет по умолчанию</label>
+          <select id="importSide" class="input">
+            <option value="auto">Автоматически из PGN</option>
+            <option value="w">За белых</option>
+            <option value="b">За чёрных</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <div class="label-row">
+            <label for="importPgnText">PGN текст</label>
+            <label class="file-upload-btn">
+              Загрузить .pgn файл
+              <input type="file" id="importPgnFile" accept=".pgn,.txt" hidden />
+            </label>
+          </div>
+          <textarea id="importPgnText" class="textarea" rows="8" placeholder='[Event "Моя глава"]&#10;1. e4 e5 {Захватываем центр} 2. Nf3 Nc6 3. Bc4 Bc5 *'></textarea>
+        </div>
+        <div class="import-error" id="importError" hidden></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close="importModal">Отмена</button>
+        <button class="btn btn-primary" id="btnConfirmImport">Импортировать</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>Настройки</h3>
+        <button class="modal-close" data-close="settingsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label>Тема доски</label>
+          <div class="theme-grid" id="boardThemeGrid">
+            <button class="theme-swatch" data-theme="emerald">
+              <span class="swatch-pair"><i style="background:#ebecd0"></i><i style="background:#739552"></i></span>
+              Изумруд
+            </button>
+            <button class="theme-swatch" data-theme="wood">
+              <span class="swatch-pair"><i style="background:#f0d9b5"></i><i style="background:#b58863"></i></span>
+              Классика
+            </button>
+            <button class="theme-swatch" data-theme="ocean">
+              <span class="swatch-pair"><i style="background:#dee3e6"></i><i style="background:#6e8fb0"></i></span>
+              Океан
+            </button>
+            <button class="theme-swatch" data-theme="slate">
+              <span class="swatch-pair"><i style="background:#d6dae0"></i><i style="background:#5d6c7d"></i></span>
+              Графит
+            </button>
+          </div>
+        </div>
+        <div class="form-row switch-row">
+          <label for="optCoords">Координаты на доске</label>
+          <input type="checkbox" id="optCoords" checked />
+        </div>
+        <div class="form-row switch-row">
+          <label for="optSound">Звуковые эффекты</label>
+          <input type="checkbox" id="optSound" checked />
+        </div>
+        <div class="form-row switch-row">
+          <label for="optAutoHint">Авто-подсказка после 2 ошибок</label>
+          <input type="checkbox" id="optAutoHint" checked />
+        </div>
+        <div class="form-row switch-row">
+          <label for="optAutoPlay">Анимация ходов соперника</label>
+          <input type="checkbox" id="optAutoPlay" checked />
+        </div>
+        <div class="settings-section-title">Перенос прогресса (ПК ↔ телефон)</div>
+        <p class="muted">Сохраните файл со статистикой, ошибками и вашими PGN-курсами, чтобы перенести его на телефон или другое устройство.</p>
+        <div class="backup-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExportBackup">📤 Экспорт прогресса</button>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer">
+            📥 Импорт прогресса
+            <input type="file" id="importBackupFile" accept=".json" hidden />
+          </label>
+        </div>
+        <div class="danger-zone">
+          <p class="muted">Сброс очистит прогресс по главам и статистику (ваши импортированные PGN останутся).</p>
+          <button class="btn btn-danger btn-sm" id="btnResetProgress">Сбросить прогресс</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-primary" data-close="settingsModal">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- COMPLETE CHAPTER MODAL -->
+  <div class="modal-backdrop" id="completeModal" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>🎉 Глава пройдена!</h3>
+        <button class="modal-close" data-close="completeModal">✕</button>
+      </div>
+      <div class="modal-body complete-body">
+        <div class="complete-score" id="completeScore">100%</div>
+        <p class="complete-desc" id="completeDesc">Отличная работа! Все варианты закреплены.</p>
+        <div class="complete-stats">
+          <div><strong id="cmpCorrect">0</strong><span>Верных</span></div>
+          <div><strong id="cmpErrors">0</strong><span>Ошибок</span></div>
+          <div><strong id="cmpNextReview">через 1 дн.</strong><span>Повтор</span></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" id="btnCompleteMistakes" hidden>🎯 Ошибки</button>
+        <button class="btn btn-secondary" id="btnCompleteRetry">Ещё раз</button>
+        <button class="btn btn-primary" id="btnCompleteNext">Следующая глава →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MY GAMES (CHESS.COM / LICHESS) MODAL -->
+  <div class="modal-backdrop" id="gamesModal" hidden>
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>♟ Проверка партий с Chess.com / Lichess</h3>
+        <button class="modal-close" data-close="gamesModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">
+          Введите никнейм — тренажёр загрузит последние партии через публичный API и покажет,
+          где вы впервые отклонились от теории из наших курсов (и ваших PGN).
+        </p>
+        <div class="games-form-grid">
+          <select id="gamesPlatform" class="input">
+            <option value="chess.com" selected>Chess.com</option>
+            <option value="lichess">Lichess</option>
+          </select>
+          <input type="text" id="gamesUsername" class="input" placeholder="Никнейм на Chess.com" autocomplete="username" />
+          <select id="gamesLimit" class="input">
+            <option value="15">15 партий</option>
+            <option value="25" selected>25 партий</option>
+            <option value="40">40 партий</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="btnFetchGames">Проверить</button>
+        </div>
+
+        <div class="import-error" id="gamesError" hidden></div>
+        <div class="games-loading" id="gamesLoading" hidden>
+          <span class="spinner"></span> Загружаем и сверяем партии с репертуаром…
+        </div>
+
+        <div id="gamesResults" hidden>
+          <div class="games-summary" id="gamesSummary"></div>
+          <div class="games-results-actions">
+            <button class="btn btn-primary btn-sm" id="btnCreateMistakesCourse" hidden>📚 Собрать курс из моих ошибок</button>
+          </div>
+          <div class="deviations-list" id="deviationsList"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close="gamesModal">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXAM SETUP MODAL -->
+  <div class="modal-backdrop" id="examModal" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3>🏁 Экзамен вперемешку</h3>
+        <button class="modal-close" data-close="examModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">
+          Случайные позиции из разных дебютов подряд — тренирует узнавание позиции как в реальной партии на Chess.com!
+        </p>
+        <div class="form-row">
+          <label for="examSource">Откуда брать позиции</label>
+          <select id="examSource" class="input">
+            <option value="all" selected>Все 9 курсов (микс)</option>
+            <option value="studied">Только изученные / в процессе</option>
+            <option value="traps">Только дебютные ловушки</option>
+            <option value="custom">Только мои PGN курсы</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="examColor">Ваш цвет</label>
+          <select id="examColor" class="input">
+            <option value="both" selected>Оба цвета</option>
+            <option value="w">Только за белых</option>
+            <option value="b">Только за чёрных</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="examFormat">Формат</label>
+          <select id="examFormat" class="input">
+            <option value="survival" selected>Выживание (3 жизни)</option>
+            <option value="10">Спринт — 10 позиций</option>
+            <option value="20">Спринт — 20 позиций</option>
+          </select>
+        </div>
+        <div class="exam-best-box">
+          Лучший результат: <strong id="examModalBest">0</strong>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" data-close="examModal">Отмена</button>
+        <button class="btn btn-primary" id="btnStartExam">Поехали →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXAM RESULT MODAL -->
+  <div class="modal-backdrop" id="examResultModal" hidden>
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3 id="examResultTitle">🏁 Экзамен завершён</h3>
+        <button class="modal-close" data-close="examResultModal">✕</button>
+      </div>
+      <div class="modal-body complete-body">
+        <div class="complete-score" id="examResScore">0</div>
+        <p class="complete-desc" id="examResDesc">Отличная тренировка!</p>
+        <div class="complete-stats">
+          <div><strong id="examResRight">0</strong><span>Верных</span></div>
+          <div><strong id="examResWrong">0</strong><span>Ошибок</span></div>
+          <div><strong id="examResBest">0</strong><span>Рекорд</span></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" data-close="examResultModal">На главную</button>
+        <button class="btn btn-primary" id="btnExamRetry">Сыграть ещё</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard shortcut hint bar (trainer) -->
+  <script src="js/chess-engine.js?v=6"></script>
+  <script src="js/pieces.js?v=6"></script>
+  <script src="js/audio.js?v=6"></script>
+  <script src="js/repertoire.js?v=6"></script>
+  <script src="js/game-analyzer.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
+</body>
+</html>

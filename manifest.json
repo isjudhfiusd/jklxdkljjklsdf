@@ -1,0 +1,26 @@
+{
+  "name": "Открытые Шахматы — Дебютный тренажёр",
+  "short_name": "Шахматы",
+  "description": "Бесплатный офлайн-тренажёр дебютов с теорией, закреплением, ловушками и проверкой партий с Chess.com.",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0f1318",
+  "theme_color": "#22c55e",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
