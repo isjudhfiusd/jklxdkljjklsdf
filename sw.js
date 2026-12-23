@@ -1,5 +1,5 @@
 /* Service Worker — Offline-ready PWA shell for Open Chess Trainer */
-const CACHE_NAME = 'open-chess-v7';
+const CACHE_NAME = 'open-chess-v8';
 const ASSETS = [
   './',
   './index.html',
