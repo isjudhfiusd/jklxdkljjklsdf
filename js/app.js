@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const { Engine, Pieces, Audio, Repertoire, Explorer, GameAnalyzer } = window.OT;
+  const { Engine, Pieces, Audio, Repertoire, Explorer, Bot, GameAnalyzer } = window.OT;
 
   const LS_KEYS = {
     settings: 'ot_settings_v1',
@@ -117,6 +117,32 @@
     // Free play state
     freeHistory: [], // [{ state, lastMove, san }]
 
+    // Engine Eval Bar & Best Move
+    eval: {
+      scoreCp: 0,
+      mate: null,
+      bestFrom: null,
+      bestTo: null,
+      bestSan: null,
+      source: 'local',
+      showBestArrow: false,
+      reqId: 0,
+      timer: null
+    },
+
+    // Play vs Bot state
+    bot: {
+      level: 1600,
+      userSide: 'w',
+      history: [], // [{ state, lastMove, san }]
+      thinking: false,
+      gameOver: false,
+      hintArrow: null,
+      startFen: null,
+      startLastMove: null,
+      timer: null
+    },
+
     // Smooth piece animation
     pendingAnim: null, // { from, to, castle }
 
@@ -172,8 +198,16 @@
     theoryControls: $('theoryControls'),
     drillControls: $('drillControls'),
     examControls: $('examControls'),
+    botControls: $('botControls'),
+    engineMiniBar: $('engineMiniBar'),
+    btnToggleBestArrow: $('btnToggleBestArrow'),
+    evalBar: $('evalBar'),
+    evalFill: $('evalFill'),
+    evalLabel: $('evalLabel'),
+    evalSourceTag: $('evalSourceTag'),
     drillStatusCard: $('drillStatusCard'),
     examStatusCard: $('examStatusCard'),
+    botStatusCard: $('botStatusCard'),
     drillLineLabel: $('drillLineLabel'),
     drillPrompt: $('drillPrompt'),
     drillOkCount: $('drillOkCount'),
@@ -431,6 +465,8 @@
   /* ---- View Switching ---- */
   function showView(name) {
     clearDrillTimer();
+    clearBotTimer();
+    clearExamTimer();
     state.view = name;
     dom.viewHome.hidden = name !== 'home';
     dom.viewCourse.hidden = name !== 'course';
@@ -659,6 +695,8 @@
     const ch = getChapter(courseId, chapterId);
     if (!ch) return;
     clearDrillTimer();
+    clearBotTimer();
+    clearExamTimer();
     state.currentCourseId = courseId;
     state.currentChapterId = chapterId;
     state.mode = mode;
@@ -710,6 +748,7 @@
     const ch = getCurrentChapter();
     if (!ch) return;
     clearDrillTimer();
+    clearBotTimer();
     hideToast();
     hidePromo();
     state.mode = newMode;
@@ -720,6 +759,8 @@
 
     if (newMode === 'drill') {
       startDrill();
+    } else if (newMode === 'bot') {
+      startBotFromCurrent(ch.side);
     } else if (newMode === 'theory') {
       state.currentNode = ch.root;
       state.nodePath = [ch.root];
@@ -1039,6 +1080,18 @@
 
   /* ---- Attempt Move from UI ---- */
   function tryPlayMove(fromIdx, toIdx) {
+    if (state.mode === 'bot') {
+      if (state.bot.thinking || state.bot.gameOver || state.boardState.turn !== state.bot.userSide) return;
+      const legal = Engine.generateLegalMoves(state.boardState, fromIdx);
+      const matching = legal.filter(m => m.to === toIdx);
+      if (matching.length === 0) return;
+      if (matching.length > 1 && matching[0].promotion) {
+        showPromotionDialog(state.boardState.turn, matching, handleBotUserMove);
+      } else {
+        handleBotUserMove(matching[0]);
+      }
+      return;
+    }
     if (state.mode === 'exam') {
       if (state.exam.answered || !state.exam.currentItem) return;
       const legal = Engine.generateLegalMoves(state.boardState, fromIdx);
@@ -1408,6 +1461,167 @@
     dom.examResultModal.hidden = false;
   }
 
+  /* ---- PLAY VS BOT & ENGINE EVAL BAR ---- */
+  function clearBotTimer() {
+    if (state.bot.timer) {
+      clearTimeout(state.bot.timer);
+      state.bot.timer = null;
+    }
+  }
+
+  function startBotFromCurrent(userSide) {
+    clearBotTimer();
+    clearDrillTimer();
+    clearExamTimer();
+    const startFen = Engine.toFEN(state.boardState);
+    const side = userSide || state.boardState.turn;
+    const level = parseInt($('botLevelSelect')?.value, 10) || state.bot.level || 1600;
+    state.bot = {
+      level,
+      userSide: side,
+      history: [{ state: state.boardState, lastMove: state.lastMove, san: null }],
+      thinking: false,
+      gameOver: false,
+      hintArrow: null,
+      startFen,
+      startLastMove: state.lastMove
+    };
+    state.flipped = side === 'b';
+    state.mode = 'bot';
+    state.selectedSq = null;
+    state.legalForSelected = [];
+    state.userArrows = [];
+    state.userCircles = [];
+    renderTrainer();
+    maybeRunBotTurn();
+  }
+
+  function checkBotGameOver() {
+    const legal = Engine.generateLegalMoves(state.boardState);
+    if (legal.length === 0) {
+      state.bot.gameOver = true;
+      if (Engine.isInCheck(state.boardState, state.boardState.turn)) {
+        const userWon = state.boardState.turn !== state.bot.userSide;
+        Audio.play(userWon ? 'complete' : 'wrong');
+        showToast(userWon ? '🎉 МАТ! Вы победили бота!' : 'Мат — бот выиграл. Попробуйте ещё!', userWon ? 'ok' : 'err', 3500);
+      } else {
+        Audio.play('move');
+        showToast('½–½ Пат (ничья)', 'info', 3000);
+      }
+      return true;
+    }
+    if (state.boardState.halfmove >= 100) {
+      state.bot.gameOver = true;
+      showToast('½–½ Ничья по правилу 50 ходов', 'info', 3000);
+      return true;
+    }
+    return false;
+  }
+
+  function handleBotUserMove(moveObj) {
+    const applied = Engine.applyMove(state.boardState, moveObj);
+    state.bot.history.push({ state: applied.state, lastMove: { from: applied.from, to: applied.to }, san: applied.san });
+    state.boardState = applied.state;
+    state.lastMove = { from: applied.from, to: applied.to };
+    state.pendingAnim = { from: applied.from, to: applied.to, castle: applied.castle || null };
+    state.bot.hintArrow = null;
+    state.selectedSq = null;
+    state.legalForSelected = [];
+    playAppliedSound(applied);
+    checkBotGameOver();
+    renderTrainer();
+    if (!state.bot.gameOver) maybeRunBotTurn();
+  }
+
+  function maybeRunBotTurn() {
+    if (state.mode !== 'bot' || state.bot.gameOver || state.boardState.turn === state.bot.userSide) return;
+    state.bot.thinking = true;
+    renderTrainer();
+    state.bot.timer = setTimeout(() => {
+      if (state.mode !== 'bot' || state.bot.gameOver) return;
+      const res = Bot.searchLocal(state.boardState, { level: state.bot.level });
+      state.bot.thinking = false;
+      if (!res || !res.bestMove) {
+        checkBotGameOver();
+        renderTrainer();
+        return;
+      }
+      const applied = Engine.applyMove(state.boardState, res.bestMove);
+      state.bot.history.push({ state: applied.state, lastMove: { from: applied.from, to: applied.to }, san: applied.san });
+      state.boardState = applied.state;
+      state.lastMove = { from: applied.from, to: applied.to };
+      state.pendingAnim = { from: applied.from, to: applied.to, castle: applied.castle || null };
+      state.bot.hintArrow = null;
+      playAppliedSound(applied);
+      checkBotGameOver();
+      renderTrainer();
+    }, 320);
+  }
+
+  function renderEvalBarUI() {
+    const show = state.mode === 'theory' || state.mode === 'free' || state.mode === 'bot';
+    if (dom.evalBar) dom.evalBar.hidden = !show;
+    if (!show) return;
+
+    const pct = Bot.evalToWhitePct(state.eval.scoreCp, state.eval.mate);
+    const label = Bot.formatEval(state.eval.scoreCp, state.eval.mate);
+    dom.evalBar.classList.toggle('flipped', state.flipped);
+    dom.evalFill.style.height = `${pct}%`;
+    dom.evalLabel.textContent = label;
+    const blackAdv = state.eval.mate !== null ? state.eval.mate < 0 : (state.eval.scoreCp || 0) < -5;
+    dom.evalLabel.classList.toggle('neg', blackAdv);
+
+    const srcText = state.eval.source === 'cloud' ? 'Stockfish ☁' : 'Локальный';
+    if (dom.evalSourceTag) dom.evalSourceTag.textContent = srcText;
+    if ($('botEvalBadge')) $('botEvalBadge').textContent = label;
+    if ($('botSourceTag')) $('botSourceTag').textContent = srcText;
+    if ($('botBestMoveHint')) {
+      $('botBestMoveHint').textContent = state.eval.bestSan
+        ? `Лучший ход: ${state.eval.bestSan}`
+        : 'Анализ позиции…';
+    }
+    if (dom.btnToggleBestArrow) {
+      dom.btnToggleBestArrow.classList.toggle('active-toggle', !!state.eval.showBestArrow);
+    }
+  }
+
+  function scheduleEvalUpdate() {
+    const show = state.mode === 'theory' || state.mode === 'free' || state.mode === 'bot';
+    if (dom.evalBar) dom.evalBar.hidden = !show;
+    if (!show) return;
+    if (state.eval.timer) clearTimeout(state.eval.timer);
+
+    const fen = Engine.toFEN(state.boardState);
+    const snapState = state.boardState;
+    const myReq = ++state.eval.reqId;
+
+    state.eval.timer = setTimeout(async () => {
+      // 1. Instant local alpha-beta eval (works 100% offline!)
+      const localRes = Bot.searchLocal(snapState, { depth: 2, maxMs: 220, wantEval: true });
+      if (myReq !== state.eval.reqId) return;
+      state.eval.scoreCp = localRes.scoreCp;
+      state.eval.mate = localRes.mate;
+      state.eval.bestFrom = localRes.from || null;
+      state.eval.bestTo = localRes.to || null;
+      state.eval.bestSan = localRes.san || null;
+      state.eval.source = 'local';
+      renderEvalBarUI();
+      if (state.eval.showBestArrow) renderOverlay();
+
+      // 2. Upgrade to Lichess Stockfish Cloud Eval if online!
+      const cloudRes = await Bot.fetchCloudEval(fen);
+      if (myReq !== state.eval.reqId || !cloudRes) return;
+      state.eval.scoreCp = cloudRes.scoreCp;
+      state.eval.mate = cloudRes.mate;
+      state.eval.bestFrom = cloudRes.from;
+      state.eval.bestTo = cloudRes.to;
+      state.eval.bestSan = cloudRes.san;
+      state.eval.source = 'cloud';
+      renderEvalBarUI();
+      if (state.eval.showBestArrow) renderOverlay();
+    }, 180);
+  }
+
   /* ---- TRAINER RENDERING ---- */
   function renderTrainer() {
     const course = getCourse(state.currentCourseId);
@@ -1415,8 +1629,11 @@
     if (!course || !ch) { showView('home'); return; }
 
     const isExam = state.mode === 'exam';
-    dom.chapterTitle.textContent = isExam ? 'Экзамен вперемешку' : ch.title;
-    dom.chapterSubtitle.textContent = isExam ? `Вопрос ${state.exam.index + 1}${state.exam.format !== 'survival' ? ' из ' + state.exam.pool.length : ''}` : (ch.subtitle || course.title);
+    const isBot = state.mode === 'bot';
+    dom.chapterTitle.textContent = isExam ? 'Экзамен вперемешку' : (isBot ? `Спаринг с ботом (${state.bot.level})` : ch.title);
+    dom.chapterSubtitle.textContent = isExam
+      ? `Вопрос ${state.exam.index + 1}${state.exam.format !== 'survival' ? ' из ' + state.exam.pool.length : ''}`
+      : (isBot ? `${ch.title}` : (ch.subtitle || course.title));
 
     // Mode tabs
     document.querySelectorAll('.mode-tab').forEach(tab => {
@@ -1427,22 +1644,36 @@
     // Strips
     const bottomColor = state.flipped ? 'b' : 'w';
     const topColor = Engine.oppColor(bottomColor);
+    const activeUserSide = isBot ? state.bot.userSide : ch.side;
     dom.dotTop.className = `side-dot ${topColor}`;
     dom.dotBottom.className = `side-dot ${bottomColor}`;
-    dom.labelTop.textContent = `${topColor === 'w' ? 'Белые' : 'Чёрные'}${topColor === ch.side ? ' (Вы)' : ' (Соперник)'}`;
-    dom.labelBottom.textContent = `${bottomColor === 'w' ? 'Белые' : 'Чёрные'}${bottomColor === ch.side ? ' (Вы)' : ' (Соперник)'}`;
+    dom.labelTop.textContent = `${topColor === 'w' ? 'Белые' : 'Чёрные'}${topColor === activeUserSide ? ' (Вы)' : (isBot ? ` (Бот ${state.bot.level})` : ' (Соперник)')}`;
+    dom.labelBottom.textContent = `${bottomColor === 'w' ? 'Белые' : 'Чёрные'}${bottomColor === activeUserSide ? ' (Вы)' : (isBot ? ` (Бот ${state.bot.level})` : ' (Соперник)')}`;
     dom.turnTop.hidden = state.boardState.turn !== topColor;
     dom.turnBottom.hidden = state.boardState.turn !== bottomColor;
     renderCapturedStrips();
 
     // Controls visibility
-    dom.theoryControls.hidden = state.mode === 'drill' || isExam;
+    dom.theoryControls.hidden = state.mode === 'drill' || isExam || isBot;
+    dom.engineMiniBar.hidden = !(state.mode === 'theory' || state.mode === 'free');
     dom.drillControls.hidden = state.mode !== 'drill';
     dom.examControls.hidden = !isExam;
+    dom.botControls.hidden = !isBot;
     dom.drillStatusCard.hidden = state.mode !== 'drill';
     dom.examStatusCard.hidden = !isExam;
-    $('notesCard').hidden = isExam && !state.exam.answered;
-    document.querySelector('.chapter-nav-footer').hidden = isExam;
+    dom.botStatusCard.hidden = !isBot;
+    $('notesCard').hidden = (isExam && !state.exam.answered) || isBot;
+    document.querySelector('.chapter-nav-footer').hidden = isExam || isBot;
+
+    if (isBot) {
+      $('botKicker').textContent = `Спаринг с ботом ${state.bot.level}`;
+      $('botPrompt').textContent = state.bot.gameOver
+        ? 'Партия завершена'
+        : (state.bot.thinking ? 'Бот думает…' : `Ваш ход за ${state.bot.userSide === 'w' ? 'белых' : 'чёрных'}`);
+      $('btnBotUndo').disabled = state.bot.history.length <= 1;
+      $('botLevelSelect').value = String(state.bot.level);
+      renderEvalBarUI();
+    }
 
     if (isExam) {
       const item = state.exam.currentItem;
@@ -1539,7 +1770,14 @@
     }
 
     // Comment box
-    if (state.mode === 'exam') {
+    if (state.mode === 'bot') {
+      const last = state.bot.history[state.bot.history.length - 1];
+      dom.commentMoveLabel.textContent = last?.san ? `Последний ход: ${last.san}` : `Спаринг против бота ${state.bot.level}`;
+      dom.commentNag.hidden = true;
+      dom.commentBody.textContent = state.bot.gameOver
+        ? 'Партия окончена! Нажмите «↻», чтобы переиграть с этой позиции, или вернитесь в «Теорию».'
+        : 'Вы можете переключать силу бота (800–2000), отменять ходы («↩ Назад») или смотреть подсказку движка («✨ Ход»).';
+    } else if (state.mode === 'exam') {
       const item = state.exam.currentItem;
       if (state.exam.answered && item) {
         dom.commentMoveLabel.textContent = `${item.ch.title} • ${item.expected.san}`;
@@ -1586,6 +1824,7 @@
     renderNotes(ch);
     renderBoard();
     scheduleExplorerUpdate();
+    scheduleEvalUpdate();
 
     // Prev / next chapter footer
     const cIdx = course.chapters.findIndex(x => x.id === ch.id);
@@ -1594,6 +1833,28 @@
   }
 
   function renderMoveList(ch) {
+    if (state.mode === 'bot') {
+      const botMoves = state.bot.history.slice(1);
+      if (botMoves.length === 0) {
+        dom.moveList.innerHTML = '<div style="grid-column:1/-1;color:#7c8aa0;font-size:12.5px;padding:6px;">Сделайте первый ход против бота…</div>';
+        return;
+      }
+      const rows = [];
+      botMoves.forEach((bm, idx) => {
+        const moveNum = Math.floor(idx / 2) + 1;
+        const isWhiteMove = bm.state.turn === 'b';
+        if (rows.length === 0 || (isWhiteMove && rows[rows.length - 1].w)) {
+          rows.push({ num: moveNum, w: isWhiteMove ? bm.san : null, b: isWhiteMove ? null : bm.san });
+        } else {
+          rows[rows.length - 1].b = bm.san;
+        }
+      });
+      dom.moveList.innerHTML = rows.map(r =>
+        `<div class="mv-num">${r.num}.</div><span class="mv-btn">${esc(r.w || '')}</span><span class="mv-btn">${esc(r.b || '')}</span>`
+      ).join('');
+      dom.moveList.scrollTop = dom.moveList.scrollHeight;
+      return;
+    }
     const path = state.mode === 'drill'
       ? [ch.root, ...state.drill.lines[state.drill.lineIdx].slice(0, state.drill.stepIdx)]
       : getMainPathFromRoot(ch);
@@ -1829,6 +2090,12 @@
       const exp = state.exam.currentItem.expected;
       arrows.push({ color: 'Y', from: exp.from, to: exp.to });
     }
+    if ((state.mode === 'theory' || state.mode === 'free') && state.eval.showBestArrow && state.eval.bestFrom && state.eval.bestTo) {
+      arrows.push({ color: 'B', from: state.eval.bestFrom, to: state.eval.bestTo });
+    }
+    if (state.mode === 'bot' && state.bot.hintArrow) {
+      arrows.push({ color: 'B', from: state.bot.hintArrow.from, to: state.bot.hintArrow.to });
+    }
     arrows.push(...state.userArrows);
     circles.push(...state.userCircles);
 
@@ -1911,7 +2178,9 @@
 
     const piece = state.boardState.board[sqIdx];
     const ch = getCurrentChapter();
-    const turnAllowed = state.mode !== 'drill' || (!state.drill.busy && !state.drill.finished && state.boardState.turn === ch.side);
+    const turnAllowed = state.mode === 'bot'
+      ? (!state.bot.thinking && !state.bot.gameOver && state.boardState.turn === state.bot.userSide)
+      : (state.mode !== 'drill' || (!state.drill.busy && !state.drill.finished && state.boardState.turn === ch.side));
 
     // If clicking a legal target of already-selected piece
     if (state.selectedSq !== null && state.legalForSelected.some(m => m.to === sqIdx)) {
@@ -2589,6 +2858,56 @@
   $('optAutoPlay').addEventListener('change', e => {
     state.settings.autoPlay = e.target.checked;
     saveJSON(LS_KEYS.settings, state.settings);
+  });
+
+  // Engine best move arrow & Play vs Bot buttons
+  dom.btnToggleBestArrow.addEventListener('click', () => {
+    state.eval.showBestArrow = !state.eval.showBestArrow;
+    renderEvalBarUI();
+    renderOverlay();
+  });
+  $('btnPlayFromHere').addEventListener('click', () => {
+    const ch = getCurrentChapter();
+    startBotFromCurrent(ch ? ch.side : state.boardState.turn);
+  });
+  $('botLevelSelect').addEventListener('change', e => {
+    state.bot.level = parseInt(e.target.value, 10) || 1600;
+    showToast(`Сила бота: ${state.bot.level}`, 'info', 1000);
+    renderTrainer();
+  });
+  $('btnBotUndo').addEventListener('click', () => {
+    if (state.mode !== 'bot' || state.bot.history.length <= 1) return;
+    clearBotTimer();
+    state.bot.thinking = false;
+    state.bot.gameOver = false;
+    state.bot.hintArrow = null;
+    // Undo bot move + user move (if possible)
+    state.bot.history.pop();
+    if (state.bot.history.length > 1 && state.bot.history[state.bot.history.length - 1].state.turn !== state.bot.userSide) {
+      state.bot.history.pop();
+    }
+    const top = state.bot.history[state.bot.history.length - 1];
+    state.boardState = top.state;
+    state.lastMove = top.lastMove;
+    state.selectedSq = null;
+    state.legalForSelected = [];
+    Audio.play('move');
+    renderTrainer();
+  });
+  $('btnBotHint').addEventListener('click', () => {
+    if (state.mode !== 'bot' || state.bot.gameOver) return;
+    const res = Bot.searchLocal(state.boardState, { depth: 3, maxMs: 450, wantEval: true });
+    if (res && res.from && res.to) {
+      state.bot.hintArrow = { from: res.from, to: res.to };
+      showToast(`✨ Лучший ход: ${res.san}`, 'info', 1800);
+      renderOverlay();
+    }
+  });
+  $('btnBotReset').addEventListener('click', () => {
+    if (!state.bot.startFen) return;
+    state.boardState = Engine.loadFEN(state.bot.startFen);
+    state.lastMove = state.bot.startLastMove;
+    startBotFromCurrent(state.bot.userSide);
   });
 
   // Exam modal & controls

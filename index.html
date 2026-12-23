@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <div class="app-shell">
@@ -149,9 +149,10 @@
         </div>
 
         <div class="mode-tabs" role="tablist">
-          <button class="mode-tab active" data-mode="theory" role="tab">📘 Теория</button>
-          <button class="mode-tab" data-mode="drill" role="tab">🎯 Закрепление</button>
-          <button class="mode-tab" data-mode="free" role="tab">♟ Разбор</button>
+          <button class="mode-tab active" data-mode="theory" role="tab">Теория</button>
+          <button class="mode-tab" data-mode="drill" role="tab">Закрепление</button>
+          <button class="mode-tab" data-mode="free" role="tab">Разбор</button>
+          <button class="mode-tab" data-mode="bot" role="tab">Бот</button>
         </div>
       </div>
 
@@ -165,11 +166,17 @@
             <div class="captured-strip" id="capTop"></div>
           </div>
 
-          <div class="board-wrap" id="boardWrap">
-            <div class="chess-board" id="chessBoard" aria-label="Шахматная доска"></div>
-            <svg class="board-overlay" id="boardOverlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
-            <div class="promotion-dialog" id="promotionDialog" hidden></div>
-            <div class="drill-toast" id="drillToast" hidden></div>
+          <div class="board-stage">
+            <div class="eval-bar" id="evalBar" hidden title="Оценка позиции (Stockfish Cloud / локальный движок)">
+              <div class="eval-fill" id="evalFill"></div>
+              <span class="eval-label" id="evalLabel">0.0</span>
+            </div>
+            <div class="board-wrap" id="boardWrap">
+              <div class="chess-board" id="chessBoard" aria-label="Шахматная доска"></div>
+              <svg class="board-overlay" id="boardOverlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
+              <div class="promotion-dialog" id="promotionDialog" hidden></div>
+              <div class="drill-toast" id="drillToast" hidden></div>
+            </div>
           </div>
 
           <div class="player-strip" id="stripBottom">
@@ -190,6 +197,11 @@
             <button class="ctrl-btn" id="btnNext" title="Вперёд (→)">▶</button>
             <button class="ctrl-btn" id="btnLast" title="В конец (End)">⏭</button>
           </div>
+          <div class="engine-mini-bar" id="engineMiniBar" hidden>
+            <button class="btn btn-secondary btn-sm" id="btnToggleBestArrow" title="Показать стрелку лучшего хода">✨ Лучший ход</button>
+            <button class="btn btn-secondary btn-sm" id="btnPlayFromHere" title="Доиграть эту позицию против бота">🤖 Доиграть с ботом</button>
+            <span class="eval-source-tag" id="evalSourceTag">Локальный</span>
+          </div>
 
           <div class="drill-controls" id="drillControls" hidden>
             <button class="btn btn-secondary btn-sm" id="btnDrillUndo" title="Вернуть последний ход (← / Backspace)">↩ Назад</button>
@@ -203,6 +215,17 @@
             <button class="btn btn-secondary btn-sm" id="btnExamHint">💡 Подсказка</button>
             <button class="btn btn-primary btn-sm" id="btnExamNext" disabled>Следующая позиция →</button>
             <button class="btn btn-ghost btn-sm" id="btnExamExit">Выйти</button>
+          </div>
+          <div class="drill-controls bot-controls" id="botControls" hidden>
+            <select id="botLevelSelect" class="input bot-level-select" title="Сила бота">
+              <option value="800">Бот 800</option>
+              <option value="1200">Бот 1200</option>
+              <option value="1600" selected>Бот 1600</option>
+              <option value="2000">Бот 2000</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" id="btnBotUndo" title="Отменить ход">↩ Назад</button>
+            <button class="btn btn-secondary btn-sm" id="btnBotHint" title="Подсказка лучшего хода">✨ Ход</button>
+            <button class="btn btn-ghost btn-sm" id="btnBotReset" title="Сыграть с этой позиции заново">↻</button>
           </div>
         </section>
 
@@ -244,6 +267,23 @@
             </div>
             <div class="progress-bar timer-bar" id="examTimerBarWrap" hidden>
               <div class="progress-fill timer-fill" id="examTimerBar"></div>
+            </div>
+          </div>
+
+          <!-- Bot Status Banner -->
+          <div class="bot-status-card" id="botStatusCard" hidden>
+            <div class="drill-status-top">
+              <div>
+                <div class="drill-kicker" id="botKicker">🤖 Спаринг с ботом</div>
+                <div class="drill-prompt" id="botPrompt">Ваш ход</div>
+              </div>
+              <div class="drill-metrics">
+                <span class="metric-chip ok" id="botEvalBadge">0.0</span>
+              </div>
+            </div>
+            <div class="exam-meta-row">
+              <span id="botBestMoveHint">Оценка обновляется после каждого хода</span>
+              <span id="botSourceTag">Локальный</span>
             </div>
           </div>
 
@@ -572,12 +612,13 @@
   </div>
 
   <!-- Keyboard shortcut hint bar (trainer) -->
-  <script src="js/chess-engine.js?v=7"></script>
-  <script src="js/pieces.js?v=7"></script>
-  <script src="js/audio.js?v=7"></script>
-  <script src="js/repertoire.js?v=7"></script>
-  <script src="js/explorer.js?v=7"></script>
-  <script src="js/game-analyzer.js?v=7"></script>
-  <script src="js/app.js?v=7"></script>
+  <script src="js/chess-engine.js?v=9"></script>
+  <script src="js/pieces.js?v=9"></script>
+  <script src="js/audio.js?v=9"></script>
+  <script src="js/repertoire.js?v=9"></script>
+  <script src="js/explorer.js?v=9"></script>
+  <script src="js/bot-engine.js?v=9"></script>
+  <script src="js/game-analyzer.js?v=9"></script>
+  <script src="js/app.js?v=9"></script>
 </body>
 </html>
