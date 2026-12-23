@@ -11,7 +11,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon.svg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <div class="app-shell">
@@ -91,6 +91,22 @@
         </div>
       </section>
 
+      <section class="section chart-section">
+        <div class="chart-card" id="weeklyChartCard">
+          <div class="chart-head">
+            <div>
+              <h3>Активность за 7 дней</h3>
+              <span class="muted">Повторения и точность по дням</span>
+            </div>
+            <div class="chart-legend">
+              <span><i class="lg-bar"></i> Ходы</span>
+              <span><i class="lg-line"></i> Точность %</span>
+            </div>
+          </div>
+          <div class="chart-body" id="weeklyChart"></div>
+        </div>
+      </section>
+
       <section class="section">
         <div class="section-head">
           <h2>Курсы и репертуары</h2>
@@ -99,6 +115,7 @@
             <button class="chip" data-filter="w">За белых</button>
             <button class="chip" data-filter="b">За чёрных</button>
             <button class="chip" data-filter="traps">Ловушки</button>
+            <button class="chip" data-filter="endgames">Эндшпили</button>
             <button class="chip" data-filter="custom">Мои PGN</button>
           </div>
         </div>
@@ -219,7 +236,11 @@
             </div>
             <div class="exam-meta-row">
               <span id="examSourceLabel">Дебют</span>
+              <span class="exam-timer-badge" id="examTimerBadge" hidden>⏱ 15с</span>
               <span>Рекорд: <strong id="examBest">0</strong></span>
+            </div>
+            <div class="progress-bar timer-bar" id="examTimerBarWrap" hidden>
+              <div class="progress-fill timer-fill" id="examTimerBar"></div>
             </div>
           </div>
 
@@ -247,6 +268,20 @@
               <button class="link-btn btn-xs" id="btnExportPgn" title="Скопировать/скачать PGN">Экспорт PGN</button>
             </div>
             <div class="movelist" id="moveList"></div>
+          </div>
+
+          <!-- Live Opening Explorer (Lichess API) -->
+          <div class="panel-card explorer-card" id="explorerCard">
+            <div class="panel-title-row">
+              <span class="panel-title">Статистика ходов</span>
+              <div class="explorer-tabs">
+                <button class="exp-tab active" data-exp-db="lichess">Любители</button>
+                <button class="exp-tab" data-exp-db="masters">Мастера</button>
+              </div>
+            </div>
+            <div class="explorer-body" id="explorerBody">
+              <div class="muted">Загрузка…</div>
+            </div>
           </div>
 
           <!-- Chapter Summary / Plans / Traps -->
@@ -433,10 +468,19 @@
 
         <div id="gamesResults" hidden>
           <div class="games-summary" id="gamesSummary"></div>
-          <div class="games-results-actions">
-            <button class="btn btn-primary btn-sm" id="btnCreateMistakesCourse" hidden>📚 Собрать курс из моих ошибок</button>
+          <div class="games-subtabs">
+            <button class="games-subtab active" data-games-tab="deviations">⚠️ Отклонения от курсов</button>
+            <button class="games-subtab" data-games-tab="openings">📊 Мои дебюты (винрейт)</button>
           </div>
-          <div class="deviations-list" id="deviationsList"></div>
+          <div id="gamesTabDeviations">
+            <div class="games-results-actions">
+              <button class="btn btn-primary btn-sm" id="btnCreateMistakesCourse" hidden>📚 Собрать курс из моих ошибок</button>
+            </div>
+            <div class="deviations-list" id="deviationsList"></div>
+          </div>
+          <div id="gamesTabOpenings" hidden>
+            <div class="openings-stats-list" id="openingsStatsList"></div>
+          </div>
         </div>
       </div>
       <div class="modal-foot">
@@ -481,6 +525,15 @@
             <option value="20">Спринт — 20 позиций</option>
           </select>
         </div>
+        <div class="form-row">
+          <label for="examTimerSec">Таймер на ход</label>
+          <select id="examTimerSec" class="input">
+            <option value="0" selected>Без таймера</option>
+            <option value="15">15 секунд</option>
+            <option value="10">10 секунд</option>
+            <option value="5">5 секунд (блиц!)</option>
+          </select>
+        </div>
         <div class="exam-best-box">
           Лучший результат: <strong id="examModalBest">0</strong>
         </div>
@@ -516,11 +569,12 @@
   </div>
 
   <!-- Keyboard shortcut hint bar (trainer) -->
-  <script src="js/chess-engine.js?v=6"></script>
-  <script src="js/pieces.js?v=6"></script>
-  <script src="js/audio.js?v=6"></script>
-  <script src="js/repertoire.js?v=6"></script>
-  <script src="js/game-analyzer.js?v=6"></script>
-  <script src="js/app.js?v=6"></script>
+  <script src="js/chess-engine.js?v=7"></script>
+  <script src="js/pieces.js?v=7"></script>
+  <script src="js/audio.js?v=7"></script>
+  <script src="js/repertoire.js?v=7"></script>
+  <script src="js/explorer.js?v=7"></script>
+  <script src="js/game-analyzer.js?v=7"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 </html>

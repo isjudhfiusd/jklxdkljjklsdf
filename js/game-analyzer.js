@@ -246,8 +246,64 @@
       deviations,
       followed,
       unmatched,
-      grouped
+      grouped,
+      openingStats: analyzeOpeningStats(games)
     };
+  }
+
+  function formatOpeningName(raw, moves) {
+    if (raw) {
+      return raw
+        .replace(/-\d.*$/, '')
+        .replace(/-/g, ' ')
+        .replace(/\b\w/g, ch => ch.toUpperCase())
+        .trim();
+    }
+    if (moves && moves.length >= 2) {
+      return moves.slice(0, 4).map((m, i) => `${i % 2 === 0 ? `${Math.floor(i / 2) + 1}.` : ''}${m.san}`).join(' ');
+    }
+    return 'Прочие дебюты';
+  }
+
+  function analyzeOpeningStats(games) {
+    const map = new Map();
+    for (const game of games) {
+      const parsed = parseGameMoves(game);
+      if (!parsed || parsed.moves.length < 2) continue;
+      const { moves, tags } = parsed;
+      const rawName = game.openingName || tags.Opening || tags.ECOUrl?.split('/').pop() || '';
+      const name = formatOpeningName(rawName, moves);
+      const shortName = name.split(':')[0].trim() || name;
+      const key = `${game.userColor}:${shortName.toLowerCase()}`;
+
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          name: shortName,
+          side: game.userColor,
+          games: 0,
+          wins: 0,
+          draws: 0,
+          losses: 0,
+          lines: [],
+          sampleUrl: game.url || ''
+        });
+      }
+      const entry = map.get(key);
+      entry.games += 1;
+      if (game.result === 'win') entry.wins += 1;
+      else if (game.result === 'loss') entry.losses += 1;
+      else entry.draws += 1;
+      // Keep first 10 plies for personal course building
+      entry.lines.push(moves.slice(0, 10).map(m => m.san));
+    }
+
+    return Array.from(map.values())
+      .map(e => ({
+        ...e,
+        winRate: e.games ? Math.round(((e.wins + e.draws * 0.5) / e.games) * 100) : 0
+      }))
+      .sort((a, b) => b.games - a.games || b.winRate - a.winRate);
   }
 
   root.OT = root.OT || {};
@@ -255,6 +311,7 @@
     fetchChessComGames,
     fetchLichessGames,
     analyzeGamesAgainstCourses,
+    analyzeOpeningStats,
     cleanUsername
   };
 })(window);

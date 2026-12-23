@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  const { Engine, Pieces, Audio, Repertoire, GameAnalyzer } = window.OT;
+  const { Engine, Pieces, Audio, Repertoire, Explorer, GameAnalyzer } = window.OT;
 
   const LS_KEYS = {
     settings: 'ot_settings_v1',
@@ -63,10 +63,14 @@
   const state = {
     settings: { ...DEFAULT_SETTINGS, ...loadJSON(LS_KEYS.settings, {}) },
     progress: loadJSON(LS_KEYS.progress, {}),
-    stats: loadJSON(LS_KEYS.stats, { reviewedToday: 0, lastDate: todayStr(), streak: 0, totalCorrect: 0, totalErrors: 0 }),
+    stats: loadJSON(LS_KEYS.stats, { reviewedToday: 0, lastDate: todayStr(), streak: 0, totalCorrect: 0, totalErrors: 0, history: {} }),
     customCourses: loadJSON(LS_KEYS.custom, []),
     profile: loadJSON(LS_KEYS.profile, { platform: 'chess.com', username: '' }),
     lastAnalysis: null,
+    gamesTab: 'deviations',
+    explorerDb: 'lichess',
+    explorerTimer: null,
+    explorerReqId: 0,
     filter: 'all',
 
     view: 'home',
@@ -182,6 +186,9 @@
     commentBody: $('commentBody'),
     moveList: $('moveList'),
     notesBody: $('notesBody'),
+    explorerCard: $('explorerCard'),
+    explorerBody: $('explorerBody'),
+    weeklyChart: $('weeklyChart'),
     btnFirst: $('btnFirst'),
     btnPrev: $('btnPrev'),
     btnNext: $('btnNext'),
@@ -269,9 +276,71 @@
     state.stats.reviewedToday += 1;
     state.stats.totalCorrect += ok;
     state.stats.totalErrors += errors;
+    recordDailyHistory(ok, errors);
     saveJSON(LS_KEYS.stats, state.stats);
 
     return { acc, intervalDays };
+  }
+
+  function recordDailyHistory(ok, errors) {
+    if (!state.stats.history) state.stats.history = {};
+    const t = todayStr();
+    const cur = state.stats.history[t] || { correct: 0, errors: 0 };
+    cur.correct += ok;
+    cur.errors += errors;
+    state.stats.history[t] = cur;
+  }
+
+  function renderWeeklyChart() {
+    if (!dom.weeklyChart) return;
+    const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+    const days = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const rec = state.stats.history?.[key] || { correct: 0, errors: 0 };
+      const total = rec.correct + rec.errors;
+      const acc = total > 0 ? Math.round((rec.correct / total) * 100) : null;
+      days.push({ label: dayNames[d.getDay()], total, acc, isToday: i === 0 });
+    }
+
+    const maxTotal = Math.max(5, ...days.map(d => d.total));
+    const W = 560, H = 132, padL = 24, padR = 24, padT = 18, padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const step = plotW / 7;
+
+    const bars = days.map((d, i) => {
+      const cx = padL + step * i + step / 2;
+      const bh = d.total > 0 ? Math.max(6, (d.total / maxTotal) * plotH) : 2;
+      const y = padT + plotH - bh;
+      const fill = d.total > 0 ? (d.isToday ? '#4ade80' : 'rgba(34, 197, 94, 0.55)') : 'rgba(148, 163, 184, 0.16)';
+      return `
+        <rect x="${cx - 16}" y="${y}" width="32" height="${bh}" rx="5" fill="${fill}" />
+        ${d.total > 0 ? `<text x="${cx}" y="${y - 4}" text-anchor="middle" font-size="10" fill="#cbd5e1">${d.total}</text>` : ''}
+        <text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11" font-weight="${d.isToday ? '700' : '500'}" fill="${d.isToday ? '#86efac' : '#93a1b5'}">${d.label}</text>
+      `;
+    }).join('');
+
+    const pts = [];
+    days.forEach((d, i) => {
+      if (d.acc === null) return;
+      const cx = padL + step * i + step / 2;
+      const cy = padT + plotH - (d.acc / 100) * plotH;
+      pts.push({ cx, cy, acc: d.acc });
+    });
+
+    const lineSvg = pts.length > 1
+      ? `<polyline fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(p => `${p.cx},${p.cy}`).join(' ')}" />`
+      : '';
+    const dotsSvg = pts.map(p => `<circle cx="${p.cx}" cy="${p.cy}" r="4" fill="#38bdf8" stroke="#0f1318" stroke-width="1.5"><title>${p.acc}%</title></circle>`).join('');
+
+    dom.weeklyChart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="rgba(255,255,255,0.08)" />
+      ${bars}${lineSvg}${dotsSvg}
+    </svg>`;
   }
 
   function getDueChapters() {
@@ -449,11 +518,13 @@
     $('statAccuracy').textContent = totMoves > 0 ? `${Math.round((state.stats.totalCorrect / totMoves) * 100)}%` : '—';
     $('statToday').textContent = state.stats.reviewedToday || 0;
     $('statStreak').textContent = `${state.stats.streak || 0} дн.`;
+    renderWeeklyChart();
 
     // Filter
     const filtered = courses.filter(c => {
       if (state.filter === 'all') return true;
       if (state.filter === 'traps') return c.id === 'opening-traps' || c.badge === 'Ловушки';
+      if (state.filter === 'endgames') return c.id === 'endgames' || c.badge === 'Эндшпиль';
       if (state.filter === 'custom') return !!c.isCustom;
       if (state.filter === 'w') return c.chapters.some(ch => ch.side === 'w');
       if (state.filter === 'b') return c.chapters.some(ch => ch.side === 'b');
@@ -1093,11 +1164,78 @@
     dom.capBottom.innerHTML = buildHTML(bottomColor);
   }
 
-  /* ---- EXAM MODE (MIXED SPRINT / 3 LIVES) ---- */
+  /* ---- EXAM MODE (MIXED SPRINT / 3 LIVES + BLITZ TIMER) ---- */
   function clearExamTimer() {
     if (state.exam.autoTimer) {
       clearTimeout(state.exam.autoTimer);
       state.exam.autoTimer = null;
+    }
+    if (state.exam.tickTimer) {
+      clearInterval(state.exam.tickTimer);
+      state.exam.tickTimer = null;
+    }
+  }
+
+  function startExamTurnTimer() {
+    if (state.exam.tickTimer) {
+      clearInterval(state.exam.tickTimer);
+      state.exam.tickTimer = null;
+    }
+    const sec = state.exam.timerSec || 0;
+    const badge = $('examTimerBadge');
+    const wrap = $('examTimerBarWrap');
+    const bar = $('examTimerBar');
+    if (sec <= 0 || state.exam.answered) {
+      if (badge) badge.hidden = true;
+      if (wrap) wrap.hidden = true;
+      return;
+    }
+    state.exam.timerEnd = Date.now() + sec * 1000;
+    if (badge) badge.hidden = false;
+    if (wrap) wrap.hidden = false;
+
+    const tick = () => {
+      if (state.mode !== 'exam' || state.exam.answered) {
+        clearInterval(state.exam.tickTimer);
+        state.exam.tickTimer = null;
+        return;
+      }
+      const leftMs = Math.max(0, state.exam.timerEnd - Date.now());
+      const leftSec = Math.ceil(leftMs / 1000);
+      const pct = Math.max(0, Math.min(100, (leftMs / (sec * 1000)) * 100));
+      if (badge) {
+        badge.textContent = `⏱ ${leftSec}с`;
+        badge.classList.toggle('urgent', leftSec <= 3);
+      }
+      if (bar) {
+        bar.style.width = `${pct}%`;
+        bar.classList.toggle('urgent', leftSec <= 3);
+      }
+      if (leftMs <= 0) {
+        clearInterval(state.exam.tickTimer);
+        state.exam.tickTimer = null;
+        handleExamTimeout();
+      }
+    };
+    tick();
+    state.exam.tickTimer = setInterval(tick, 100);
+  }
+
+  function handleExamTimeout() {
+    const item = state.exam.currentItem;
+    if (!item || state.exam.answered) return;
+    state.exam.answered = true;
+    state.exam.wrong += 1;
+    if (state.exam.format === 'survival') state.exam.lives -= 1;
+    state.exam.hintLevel = 2;
+    state.selectedSq = null;
+    state.legalForSelected = [];
+    $('btnExamNext').disabled = false;
+    Audio.play('wrong');
+    showToast(`⏱ Время вышло! Ответ: ${item.expected.san}`, 'err', 1800);
+    renderTrainer();
+    if (state.exam.format === 'survival' && state.exam.lives <= 0) {
+      state.exam.autoTimer = setTimeout(finishExamSession, 1250);
     }
   }
 
@@ -1140,6 +1278,7 @@
     const source = $('examSource').value;
     const color = $('examColor').value;
     const format = $('examFormat').value;
+    const timerSec = parseInt($('examTimerSec').value, 10) || 0;
     let pool = buildExamPool(source, color);
 
     if (pool.length === 0) {
@@ -1163,6 +1302,9 @@
       answered: false,
       currentItem: null,
       autoTimer: null,
+      timerSec,
+      timerEnd: 0,
+      tickTimer: null,
       best: loadJSON(LS_KEYS.examBest, 0)
     };
     state.mode = 'exam';
@@ -1198,6 +1340,7 @@
     state.userCircles = [];
     $('btnExamNext').disabled = true;
     renderTrainer();
+    startExamTurnTimer();
   }
 
   function handleExamUserMove(moveObj) {
@@ -1248,6 +1391,10 @@
 
   function finishExamSession() {
     clearExamTimer();
+    recordDailyHistory(state.exam.right, state.exam.wrong);
+    state.stats.totalCorrect += state.exam.right;
+    state.stats.totalErrors += state.exam.wrong;
+    saveJSON(LS_KEYS.stats, state.stats);
     const total = Math.max(1, state.exam.right + state.exam.wrong);
     const acc = Math.round((state.exam.right / total) * 100);
     $('examResScore').textContent = state.exam.score;
@@ -1438,6 +1585,7 @@
     renderMoveList(ch);
     renderNotes(ch);
     renderBoard();
+    scheduleExplorerUpdate();
 
     // Prev / next chapter footer
     const cIdx = course.chapters.findIndex(x => x.id === ch.id);
@@ -1516,6 +1664,61 @@
         ? `<ul>${ch.traps.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`
         : '<p class="muted">Для этой главы нет отдельных заметок о ловушках.</p>';
     }
+  }
+
+  /* ---- LIVE OPENING EXPLORER (LICHESS API) ---- */
+  function scheduleExplorerUpdate() {
+    if (!dom.explorerCard || !dom.explorerBody) return;
+    const show = state.mode === 'theory' || state.mode === 'free';
+    dom.explorerCard.hidden = !show;
+    if (!show) return;
+
+    document.querySelectorAll('.exp-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.expDb === state.explorerDb);
+    });
+
+    if (state.explorerTimer) clearTimeout(state.explorerTimer);
+    const fen = Engine.toFEN(state.boardState);
+    const db = state.explorerDb;
+    const myReq = ++state.explorerReqId;
+
+    state.explorerTimer = setTimeout(async () => {
+      try {
+        dom.explorerBody.innerHTML = '<div class="muted" style="padding:4px 0">Загружаем статистику…</div>';
+        const data = await Explorer.fetchPosition(fen, db);
+        if (myReq !== state.explorerReqId || !data) return;
+        if (data.total === 0 || data.moves.length === 0) {
+          dom.explorerBody.innerHTML = '<div class="muted">Нет партий в базе для этой позиции.</div>';
+          return;
+        }
+        const openingTitle = data.openingName
+          ? `<div class="explorer-opening">${data.eco ? esc(data.eco) + ' • ' : ''}${esc(data.openingName)} <span class="muted">(${Explorer.formatCount(data.total)})</span></div>`
+          : `<div class="muted" style="margin-bottom:4px">Партий в базе: ${Explorer.formatCount(data.total)}</div>`;
+
+        const rows = data.moves.map(m => `
+          <button class="exp-row" data-exp-san="${esc(m.san)}" title="Сыграть ${esc(m.san)} на доске">
+            <span class="exp-san">${esc(m.san)}</span>
+            <span class="exp-cnt">${Explorer.formatCount(m.total)}</span>
+            <span class="wdl-bar">
+              ${m.wPct > 0 ? `<span class="wdl-w" style="width:${m.wPct}%">${m.wPct >= 18 ? m.wPct + '%' : ''}</span>` : ''}
+              ${m.dPct > 0 ? `<span class="wdl-d" style="width:${m.dPct}%">${m.dPct >= 18 ? m.dPct + '%' : ''}</span>` : ''}
+              ${m.bPct > 0 ? `<span class="wdl-b" style="width:${m.bPct}%">${m.bPct >= 18 ? m.bPct + '%' : ''}</span>` : ''}
+            </span>
+          </button>
+        `).join('');
+
+        dom.explorerBody.innerHTML = openingTitle + rows;
+        dom.explorerBody.querySelectorAll('[data-exp-san]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const mv = Engine.parseSAN(state.boardState, btn.dataset.expSan);
+            if (mv) tryPlayMove(mv.from, mv.to);
+          });
+        });
+      } catch (err) {
+        if (myReq !== state.explorerReqId) return;
+        dom.explorerBody.innerHTML = `<div class="muted">${esc(err.message || 'Нет связи с Explorer — работает офлайн')}</div>`;
+      }
+    }, 220);
   }
 
   /* ---- BOARD RENDERING ---- */
@@ -2051,7 +2254,94 @@
     }
 
     resultsEl.hidden = false;
+    renderOpeningStatsList(analysis.openingStats || []);
+    switchGamesTab(state.gamesTab);
   }
+
+  function switchGamesTab(tab) {
+    state.gamesTab = tab;
+    document.querySelectorAll('.games-subtab').forEach(b => {
+      b.classList.toggle('active', b.dataset.gamesTab === tab);
+    });
+    $('gamesTabDeviations').hidden = tab !== 'deviations';
+    $('gamesTabOpenings').hidden = tab !== 'openings';
+  }
+
+  function renderOpeningStatsList(stats) {
+    const el = $('openingsStatsList');
+    if (!el) return;
+    if (!stats.length) {
+      el.innerHTML = '<div class="empty-state"><p>Не удалось определить дебюты в загруженных партиях.</p></div>';
+      return;
+    }
+    el.innerHTML = stats.map((op, i) => {
+      const wPct = Math.round((op.wins / op.games) * 100);
+      const dPct = Math.round((op.draws / op.games) * 100);
+      const lPct = Math.max(0, 100 - wPct - dPct);
+      const sideLabel = op.side === 'w' ? 'Белые' : 'Чёрные';
+      return `
+        <div class="op-stat-row">
+          <div class="op-stat-info">
+            <strong>${esc(op.name)}</strong>
+            <span>${sideLabel} • ${op.games} парт. • Очки: ${op.winRate}% (+${op.wins} =${op.draws} −${op.losses})</span>
+          </div>
+          <div class="wdl-bar" title="Победы ${wPct}% / Ничьи ${dPct}% / Поражения ${lPct}%">
+            ${wPct > 0 ? `<span class="wdl-w" style="width:${wPct}%;background:#22c55e;color:#052010">${wPct >= 18 ? wPct + '%' : ''}</span>` : ''}
+            ${dPct > 0 ? `<span class="wdl-d" style="width:${dPct}%">${dPct >= 18 ? dPct + '%' : ''}</span>` : ''}
+            ${lPct > 0 ? `<span class="wdl-b" style="width:${lPct}%;background:#ef4444;color:#fef2f2">${lPct >= 18 ? lPct + '%' : ''}</span>` : ''}
+          </div>
+          <button class="btn btn-secondary btn-xs" data-save-op-idx="${i}">＋ В курс</button>
+        </div>
+      `;
+    }).join('');
+
+    el.querySelectorAll('[data-save-op-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const op = stats[parseInt(btn.dataset.saveOpIdx, 10)];
+        if (!op || !op.lines.length) return;
+        const root = Engine.buildTreeFromSpec(Engine.START_FEN, op.lines);
+        const uname = state.profile.username || 'Chess.com';
+        const newCourse = {
+          id: `personal-op-${Date.now()}`,
+          title: `${op.name} (${uname})`,
+          badge: 'Мой PGN',
+          color: 'custom',
+          level: 'Личный',
+          description: `Ваш личный дебют из ${op.games} партий на ${state.profile.platform} (очки: ${op.winRate}%).`,
+          isCustom: true,
+          isMistakesAuto: true,
+          chapters: [{
+            id: `pop-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            title: `${op.name} — мои партии`,
+            subtitle: `${op.side === 'w' ? 'Белые' : 'Чёрные'} • ${op.games} парт. • ${op.winRate}%`,
+            side: op.side,
+            fen: Engine.START_FEN,
+            summary: `Собрано из ваших реальных партий (+${op.wins} =${op.draws} −${op.losses}).`,
+            plans: [],
+            traps: [],
+            root,
+            isCustom: true
+          }]
+        };
+        state.customCourses.push(newCourse);
+        saveJSON(LS_KEYS.custom, state.customCourses);
+        dom.gamesModal.hidden = true;
+        state.currentCourseId = newCourse.id;
+        showView('course');
+      });
+    });
+  }
+
+  document.querySelectorAll('.games-subtab').forEach(tab => {
+    tab.addEventListener('click', () => switchGamesTab(tab.dataset.gamesTab));
+  });
+
+  document.querySelectorAll('.exp-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      state.explorerDb = tab.dataset.expDb;
+      scheduleExplorerUpdate();
+    });
+  });
 
   $('btnFetchGames').addEventListener('click', async () => {
     const platform = $('gamesPlatform').value;
