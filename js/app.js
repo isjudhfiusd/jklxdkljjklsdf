@@ -1908,7 +1908,16 @@
     }
 
     const activeBtn = dom.moveList.querySelector('.mv-btn.active');
-    if (activeBtn) activeBtn.scrollIntoView({ block: 'nearest' });
+    if (activeBtn && dom.moveList.scrollHeight > dom.moveList.clientHeight) {
+      const box = dom.moveList;
+      const btnRect = activeBtn.getBoundingClientRect();
+      const boxRect = box.getBoundingClientRect();
+      if (btnRect.top < boxRect.top) {
+        box.scrollTop -= (boxRect.top - btnRect.top);
+      } else if (btnRect.bottom > boxRect.bottom) {
+        box.scrollTop += (btnRect.bottom - boxRect.bottom);
+      }
+    }
   }
 
   function renderNotes(ch) {
